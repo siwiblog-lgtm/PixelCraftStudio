@@ -14,4 +14,9 @@
     <string name="design_apply">تطبيق</string>
     <string name="design_preset_facebook">منشور فيسبوك (1200×630)</string>
     <string name="design_preset_a4">ورقة A4 للطباعة (2480×3508)</string>
+    <string name="design_draw">رسم</string>
+    <string name="design_brush">فرشاة</string>
+    <string name="design_eraser">ممحاة</string>
+    <string name="design_softness">النعومة</string>
+    <string name="design_draw_hint">ارسم بإصبع واحد • بإصبعين للتكبير والتحريك</string>
 </resources>
