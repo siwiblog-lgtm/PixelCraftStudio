@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -44,7 +45,6 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Visibility
@@ -66,6 +66,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -137,6 +139,8 @@ private class ViewGeometry(val scale: Float, val originX: Float, val originY: Fl
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DesignScreen(
+    projectId: String,
+    store: DesignProjectStore,
     isRtl: Boolean,
     onNavigateBack: () -> Unit,
     viewModel: DesignViewModel = viewModel()
@@ -155,6 +159,17 @@ fun DesignScreen(
     var lastTapAt by remember { mutableLongStateOf(0L) }
     var textDialog by remember { mutableStateOf(TextDialogMode.NONE) }
     var showSaveDialog by remember { mutableStateOf(false) }
+    var showRenameDialog by remember { mutableStateOf(false) }
+
+    // Open (or create) the project, and save it when leaving the screen.
+    LaunchedEffect(projectId) {
+        viewModel.openProject(store, projectId)
+        viewZoom = 1f
+        viewPan = Offset.Zero
+    }
+    DisposableEffect(Unit) {
+        onDispose { viewModel.saveNow() }
+    }
 
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
@@ -176,7 +191,14 @@ fun DesignScreen(
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text(stringResource(R.string.design_studio_title)) },
+                    title = {
+                        Text(
+                            text = viewModel.projectName,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable { showRenameDialog = true }
+                        )
+                    },
                     navigationIcon = {
                         IconButton(onClick = onNavigateBack) {
                             Icon(
@@ -383,6 +405,7 @@ fun DesignScreen(
                 stringResource(R.string.design_default_text)
             }
             TextDialog(
+                title = stringResource(R.string.add_edit_text),
                 initial = initial,
                 onDismiss = { textDialog = TextDialogMode.NONE },
                 onConfirm = { text ->
@@ -390,6 +413,18 @@ fun DesignScreen(
                         if (editing) viewModel.updateText(text) else viewModel.addText(text)
                     }
                     textDialog = TextDialogMode.NONE
+                }
+            )
+        }
+
+        if (showRenameDialog) {
+            TextDialog(
+                title = stringResource(R.string.project_name),
+                initial = viewModel.projectName,
+                onDismiss = { showRenameDialog = false },
+                onConfirm = { name ->
+                    viewModel.renameProject(name)
+                    showRenameDialog = false
                 }
             )
         }
@@ -563,6 +598,7 @@ private fun ActionIcon(icon: ImageVector, description: String, onClick: () -> Un
 
 @Composable
 private fun TextDialog(
+    title: String,
     initial: String,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit
@@ -571,7 +607,7 @@ private fun TextDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.add_edit_text)) },
+        title = { Text(title) },
         text = {
             OutlinedTextField(
                 value = text,
