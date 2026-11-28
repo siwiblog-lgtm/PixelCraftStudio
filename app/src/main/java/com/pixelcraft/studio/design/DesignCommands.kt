@@ -77,6 +77,42 @@ class SetBackgroundCommand(private val argb: Int) : DesignCommand {
     }
 }
 
+/**
+ * Changes the canvas size and keeps every layer centred, so the composition
+ * does not drift to a corner. The inverse restores the old document exactly.
+ */
+class ResizeCanvasCommand(
+    private val width: Int,
+    private val height: Int
+) : DesignCommand {
+    override fun execute(document: DesignDocument): CommandResult {
+        val valid = width in 1..DesignDocument.MAX_SIDE && height in 1..DesignDocument.MAX_SIDE
+        if (!valid) return CommandResult(document, null)
+        if (document.width == width && document.height == height) {
+            return CommandResult(document, null)
+        }
+
+        val dx = (width - document.width) / 2f
+        val dy = (height - document.height) / 2f
+        val resized = document.copy(
+            width = width,
+            height = height,
+            layers = document.layers.map { layer ->
+                layer.copy(transform = layer.transform.movedBy(dx, dy))
+            }
+        )
+        return CommandResult(resized, ReplaceDocumentCommand(document))
+    }
+}
+
+/** Swaps the whole document. Used as an exact inverse for big changes. */
+class ReplaceDocumentCommand(private val target: DesignDocument) : DesignCommand {
+    override fun execute(document: DesignDocument): CommandResult {
+        if (document == target) return CommandResult(document, null)
+        return CommandResult(target, ReplaceDocumentCommand(document))
+    }
+}
+
 /** Runs several commands as one undo step (used later for merge layers). */
 class CompositeCommand(private val commands: List<DesignCommand>) : DesignCommand {
     override fun execute(document: DesignDocument): CommandResult {
