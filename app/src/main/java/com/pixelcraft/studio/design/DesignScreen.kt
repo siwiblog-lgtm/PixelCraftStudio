@@ -29,18 +29,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -87,6 +93,7 @@ import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -100,6 +107,9 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 private enum class TextDialogMode { NONE, ADD, EDIT }
+
+private const val MAX_CUSTOM_SIDE = 4096
+private const val MIN_CUSTOM_SIDE = 16
 
 private val ColorPalette = listOf(
     0xFFFFFFFF.toInt(), 0xFF111827.toInt(), 0xFFEF4444.toInt(), 0xFFF97316.toInt(),
@@ -160,6 +170,8 @@ fun DesignScreen(
     var textDialog by remember { mutableStateOf(TextDialogMode.NONE) }
     var showSaveDialog by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
+    var showLayerRenameDialog by remember { mutableStateOf(false) }
+    var showCanvasDialog by remember { mutableStateOf(false) }
 
     // Open (or create) the project, and save it when leaving the screen.
     LaunchedEffect(projectId) {
@@ -391,7 +403,9 @@ fun DesignScreen(
                             )
                         },
                         onAddText = { textDialog = TextDialogMode.ADD },
-                        onEditText = { textDialog = TextDialogMode.EDIT }
+                        onEditText = { textDialog = TextDialogMode.EDIT },
+                        onRenameLayer = { showLayerRenameDialog = true },
+                        onOpenCanvas = { showCanvasDialog = true }
                     )
                 }
             }
@@ -429,6 +443,37 @@ fun DesignScreen(
             )
         }
 
+        if (showLayerRenameDialog) {
+            val target = viewModel.selectedLayer
+            if (target == null) {
+                showLayerRenameDialog = false
+            } else {
+                TextDialog(
+                    title = stringResource(R.string.design_rename_layer),
+                    initial = target.name,
+                    onDismiss = { showLayerRenameDialog = false },
+                    onConfirm = { name ->
+                        viewModel.renameLayer(target.id, name)
+                        showLayerRenameDialog = false
+                    }
+                )
+            }
+        }
+
+        if (showCanvasDialog) {
+            CanvasSizeDialog(
+                currentWidth = viewModel.document.width,
+                currentHeight = viewModel.document.height,
+                onDismiss = { showCanvasDialog = false },
+                onApply = { width, height ->
+                    viewModel.resizeCanvas(width, height)
+                    viewZoom = 1f
+                    viewPan = Offset.Zero
+                    showCanvasDialog = false
+                }
+            )
+        }
+
         if (showSaveDialog) {
             ExportDialog(
                 onDismiss = { showSaveDialog = false },
@@ -454,10 +499,13 @@ private fun BottomPanel(
     viewModel: DesignViewModel,
     onAddImage: () -> Unit,
     onAddText: () -> Unit,
-    onEditText: () -> Unit
+    onEditText: () -> Unit,
+    onRenameLayer: () -> Unit,
+    onOpenCanvas: () -> Unit
 ) {
     val layer = viewModel.selectedLayer
     val background = viewModel.document.backgroundArgb
+    var showLayers by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -482,6 +530,27 @@ private fun BottomPanel(
             }
             ToolButton(Icons.Filled.Remove, stringResource(R.string.shape_line)) {
                 viewModel.addShape(ShapeKind.LINE)
+            }
+            ToolButton(Icons.Filled.Layers, stringResource(R.string.design_layers)) {
+                showLayers = !showLayers
+            }
+            ToolButton(Icons.Filled.AspectRatio, stringResource(R.string.design_canvas), onOpenCanvas)
+        }
+
+        if (showLayers) {
+            val layers = viewModel.document.layers
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                layers.asReversed().forEach { item ->
+                    LayerRow(
+                        layer = item,
+                        selected = item.id == viewModel.selectedId,
+                        onSelect = { viewModel.select(item.id) },
+                        onToggleVisible = { viewModel.toggleVisibleOf(item.id) },
+                        onToggleLock = { viewModel.toggleLockOf(item.id) },
+                        onForward = { viewModel.moveLayer(item.id, 1) },
+                        onBackward = { viewModel.moveLayer(item.id, -1) }
+                    )
+                }
             }
         }
 
@@ -508,6 +577,11 @@ private fun BottomPanel(
                     if (layer.visible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
                     stringResource(R.string.visibility)
                 ) { viewModel.toggleVisible() }
+                ActionIcon(
+                    Icons.Filled.DriveFileRenameOutline,
+                    stringResource(R.string.design_rename_layer),
+                    onRenameLayer
+                )
                 if (layer.content is LayerContent.Text) {
                     ActionIcon(Icons.Filled.Edit, stringResource(R.string.design_edit_text), onEditText)
                 }
@@ -581,6 +655,64 @@ private fun BottomPanel(
 }
 
 @Composable
+private fun LayerRow(
+    layer: Layer,
+    selected: Boolean,
+    onSelect: () -> Unit,
+    onToggleVisible: () -> Unit,
+    onToggleLock: () -> Unit,
+    onForward: () -> Unit,
+    onBackward: () -> Unit
+) {
+    val typeIcon = when (layer.content) {
+        is LayerContent.Image -> Icons.Filled.Image
+        is LayerContent.Text -> Icons.Filled.TextFields
+        is LayerContent.Shape -> Icons.Filled.CropSquare
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+            )
+            .clickable(onClick = onSelect)
+            .padding(start = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(imageVector = typeIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = layer.name,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        SmallIcon(
+            if (layer.visible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+            stringResource(R.string.visibility),
+            onToggleVisible
+        )
+        SmallIcon(
+            if (layer.locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+            stringResource(R.string.lock),
+            onToggleLock
+        )
+        SmallIcon(Icons.Filled.KeyboardArrowUp, stringResource(R.string.move_up), onForward)
+        SmallIcon(Icons.Filled.KeyboardArrowDown, stringResource(R.string.move_down), onBackward)
+    }
+}
+
+@Composable
+private fun SmallIcon(icon: ImageVector, description: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
+        Icon(imageVector = icon, contentDescription = description, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
 private fun ToolButton(icon: ImageVector, label: String, onClick: () -> Unit) {
     OutlinedButton(onClick = onClick) {
         Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -619,6 +751,95 @@ private fun TextDialog(
         confirmButton = {
             TextButton(onClick = { onConfirm(text) }) {
                 Text(stringResource(R.string.done))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        }
+    )
+}
+
+@Composable
+private fun CanvasSizeDialog(
+    currentWidth: Int,
+    currentHeight: Int,
+    onDismiss: () -> Unit,
+    onApply: (Int, Int) -> Unit
+) {
+    var widthText by remember { mutableStateOf(currentWidth.toString()) }
+    var heightText by remember { mutableStateOf(currentHeight.toString()) }
+
+    val presets = listOf(
+        Triple(R.string.preset_square, 1080, 1080),
+        Triple(R.string.preset_story, 1080, 1920),
+        Triple(R.string.preset_landscape, 1920, 1080),
+        Triple(R.string.design_preset_facebook, 1200, 630),
+        Triple(R.string.design_preset_a4, 2480, 3508)
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.design_canvas)) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                presets.forEach { (label, width, height) ->
+                    OutlinedButton(
+                        onClick = { onApply(width, height) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = stringResource(label),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Text(
+                    text = stringResource(R.string.preset_custom),
+                    style = MaterialTheme.typography.labelMedium
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = widthText,
+                        onValueChange = { value -> widthText = value.filter { it.isDigit() }.take(4) },
+                        label = { Text(stringResource(R.string.width_px)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = heightText,
+                        onValueChange = { value -> heightText = value.filter { it.isDigit() }.take(4) },
+                        label = { Text(stringResource(R.string.height_px)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val width = widthText.toIntOrNull()
+                    val height = heightText.toIntOrNull()
+                    if (width != null && height != null &&
+                        width in MIN_CUSTOM_SIDE..MAX_CUSTOM_SIDE &&
+                        height in MIN_CUSTOM_SIDE..MAX_CUSTOM_SIDE
+                    ) {
+                        onApply(width, height)
+                    }
+                }
+            ) {
+                Text(stringResource(R.string.design_apply))
             }
         },
         dismissButton = {
