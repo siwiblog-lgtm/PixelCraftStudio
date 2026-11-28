@@ -8,4 +8,10 @@
     <string name="design_bg_white">White</string>
     <string name="design_bg_black">Black</string>
     <string name="design_projects_title">Design Projects</string>
+    <string name="design_layers">Layers</string>
+    <string name="design_canvas">Canvas size</string>
+    <string name="design_rename_layer">Rename layer</string>
+    <string name="design_apply">Apply</string>
+    <string name="design_preset_facebook">Facebook Post (1200×630)</string>
+    <string name="design_preset_a4">A4 Print (2480×3508)</string>
 </resources>
