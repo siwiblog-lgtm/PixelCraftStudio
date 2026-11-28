@@ -68,11 +68,14 @@ import com.pixelcraft.studio.R
 import com.pixelcraft.studio.core.ads.AdManager
 import com.pixelcraft.studio.core.ui.BottomBannerAd
 import com.pixelcraft.studio.data.LocalStorageManager
+import com.pixelcraft.studio.design.DesignProjectStore
 import com.pixelcraft.studio.model.PixelCanvasDocument
 import com.pixelcraft.studio.model.PixelTemplate
 import com.pixelcraft.studio.model.PixelTemplates
 import com.pixelcraft.studio.model.SavedProjectSummary
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 import java.util.UUID
@@ -86,7 +89,8 @@ fun HomeScreen(
     onOpenDocument: (PixelCanvasDocument) -> Unit,
     onOpenSettings: () -> Unit,
     onOpenPhotoEditor: () -> Unit = {},
-    onOpenDesignStudio: () -> Unit = {},
+    onOpenDesign: (String) -> Unit = {},
+    designStore: DesignProjectStore? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -94,6 +98,7 @@ fun HomeScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     var savedProjects by remember { mutableStateOf<List<SavedProjectSummary>>(emptyList()) }
+    var designProjects by remember { mutableStateOf<List<DesignProjectStore.Summary>>(emptyList()) }
     var showNewCanvasDialog by remember { mutableStateOf(false) }
     var newTitle by remember { mutableStateOf("Pixel Art") }
     var selectedSize by remember { mutableIntStateOf(16) }
@@ -104,8 +109,16 @@ fun HomeScreen(
         }
     }
 
+    fun refreshDesigns() {
+        val store = designStore ?: return
+        scope.launch {
+            designProjects = withContext(Dispatchers.IO) { store.list() }
+        }
+    }
+
     LaunchedEffect(Unit) {
         refreshProjects()
+        refreshDesigns()
     }
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
@@ -189,7 +202,7 @@ fun HomeScreen(
                 // Design Studio entry
                 item {
                     OutlinedButton(
-                        onClick = onOpenDesignStudio,
+                        onClick = { onOpenDesign(UUID.randomUUID().toString()) },
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp)
                     ) {
@@ -281,6 +294,38 @@ fun HomeScreen(
                                 )
                             }
                         }
+                    }
+                }
+
+                // Saved design projects
+                if (designProjects.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = stringResource(R.string.design_projects_title),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                    }
+                    items(designProjects, key = { "design_" + it.id }) { project ->
+                        SavedProjectCard(
+                            project = SavedProjectSummary(
+                                id = project.id,
+                                title = project.name,
+                                width = project.width,
+                                height = project.height,
+                                filePath = "",
+                                updatedAtEpochMs = project.updatedAtEpochMs
+                            ),
+                            onOpen = { onOpenDesign(project.id) },
+                            onDelete = {
+                                val store = designStore
+                                if (store != null) {
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) { store.delete(project.id) }
+                                        refreshDesigns()
+                                    }
+                                }
+                            }
+                        )
                     }
                 }
 
