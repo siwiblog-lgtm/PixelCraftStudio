@@ -9,6 +9,20 @@ import kotlin.math.sin
 
 enum class ShapeKind { RECTANGLE, ELLIPSE, LINE }
 
+/**
+ * One brush stroke. Points are flattened x,y pairs in the drawing layer's
+ * base pixel space, so strokes stay sharp and can be undone one by one.
+ */
+@Serializable
+data class Stroke(
+    val points: List<Float>,
+    val colorArgb: Int,
+    val widthPx: Float,
+    val opacity: Float = 1f,
+    val softness: Float = 0f,
+    val erase: Boolean = false
+)
+
 /** What a layer draws. Pure data, so documents are cheap to copy and save. */
 @Serializable
 sealed interface LayerContent {
@@ -35,7 +49,19 @@ sealed interface LayerContent {
         val strokeArgb: Int = 0,
         val strokeWidth: Float = 0f
     ) : LayerContent
+
+    /** Free drawing. [baseWidth] x [baseHeight] is the pixel space of the strokes. */
+    @Serializable
+    @SerialName("drawing")
+    data class Drawing(
+        val baseWidth: Int,
+        val baseHeight: Int,
+        val strokes: List<Stroke> = emptyList()
+    ) : LayerContent
 }
+
+/** A position inside a layer, measured from its top-left corner in layer pixels. */
+data class LocalPoint(val x: Float, val y: Float)
 
 /**
  * Position and size of a layer in canvas pixels. The anchor is the layer
@@ -62,6 +88,16 @@ data class LayerTransform(
 
     fun rotatedBy(deg: Float): LayerTransform =
         copy(rotationDeg = (((rotationDeg + deg) % 360f) + 360f) % 360f)
+
+    /** Canvas point converted to the layer's own pixels (top-left origin). */
+    fun toLocal(px: Float, py: Float): LocalPoint {
+        val dx = px - centerX
+        val dy = py - centerY
+        val rad = rotationDeg * PI / 180.0
+        val localX = dx * cos(rad) + dy * sin(rad)
+        val localY = -dx * sin(rad) + dy * cos(rad)
+        return LocalPoint((localX + width / 2f).toFloat(), (localY + height / 2f).toFloat())
+    }
 
     /** True when the canvas point lies inside the (possibly rotated) layer. */
     fun containsPoint(px: Float, py: Float): Boolean {
@@ -107,11 +143,21 @@ data class DesignDocument(
 
     fun indexOf(id: String): Int = layers.indexOfFirst { it.id == id }
 
-    /** Top-most visible layer under the given canvas point. */
+    /**
+     * Top-most visible layer under the given canvas point. Drawing layers
+     * cover the whole canvas, so they are skipped (select them in the panel).
+     */
     fun hitTest(x: Float, y: Float): Layer? =
-        layers.lastOrNull { it.visible && it.transform.containsPoint(x, y) }
+        layers.lastOrNull {
+            it.visible &&
+                it.content !is LayerContent.Drawing &&
+                it.transform.containsPoint(x, y)
+        }
 
     companion object {
         const val MAX_SIDE = 8192
+
+        /** Largest side of a drawing layer's pixel space (limits memory use). */
+        const val MAX_DRAWING_SIDE = 4096
     }
 }
