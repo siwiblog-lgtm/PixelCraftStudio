@@ -22,6 +22,7 @@ import com.pixelcraft.studio.core.debug.CrashReportDialog
 import com.pixelcraft.studio.core.debug.CrashReporter
 import com.pixelcraft.studio.core.theme.PixelCraftTheme
 import com.pixelcraft.studio.data.LocalStorageManager
+import com.pixelcraft.studio.design.DesignProjectStore
 import com.pixelcraft.studio.design.DesignScreen
 import com.pixelcraft.studio.model.PixelCanvasDocument
 import com.pixelcraft.studio.photo.PhotoEditorScreen
@@ -42,6 +43,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var settingsDataStore: SettingsDataStore
     private lateinit var storageManager: LocalStorageManager
+    private lateinit var designStore: DesignProjectStore
     private lateinit var adManager: AdManager
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,6 +53,7 @@ class MainActivity : ComponentActivity() {
 
         settingsDataStore = SettingsDataStore(applicationContext)
         storageManager = LocalStorageManager(applicationContext)
+        designStore = DesignProjectStore(applicationContext)
         adManager = AdManager(this)
         adManager.initializeSdk()
 
@@ -58,6 +61,7 @@ class MainActivity : ComponentActivity() {
             PixelCraftApp(
                 settingsDataStore = settingsDataStore,
                 storageManager = storageManager,
+                designStore = designStore,
                 adManager = adManager
             )
         }
@@ -68,13 +72,18 @@ class MainActivity : ComponentActivity() {
 private fun PixelCraftApp(
     settingsDataStore: SettingsDataStore,
     storageManager: LocalStorageManager,
+    designStore: DesignProjectStore,
     adManager: AdManager
 ) {
     val baseContext = LocalContext.current
     val settings by settingsDataStore.settingsFlow.collectAsState(initial = AppSettings())
 
-    var currentRoute by remember { mutableStateOf(AppRoute.HOME) }
+    // The route is saved, so rotating the phone keeps you on the same screen.
+    var routeName by rememberSaveable { mutableStateOf(AppRoute.HOME.name) }
+    val currentRoute = runCatching { AppRoute.valueOf(routeName) }.getOrDefault(AppRoute.HOME)
+
     var activeDocument by remember { mutableStateOf<PixelCanvasDocument?>(null) }
+    var activeDesignId by rememberSaveable { mutableStateOf("") }
     var crashReport by rememberSaveable { mutableStateOf(CrashReporter.readAndClear(baseContext)) }
 
     val localizedContext = remember(baseContext, settings.languageCode) {
@@ -88,7 +97,7 @@ private fun PixelCraftApp(
     }
 
     BackHandler(enabled = currentRoute != AppRoute.HOME) {
-        currentRoute = AppRoute.HOME
+        routeName = AppRoute.HOME.name
     }
 
     PixelCraftTheme {
@@ -101,17 +110,19 @@ private fun PixelCraftApp(
                         isRtl = isRtl,
                         onOpenDocument = { doc ->
                             activeDocument = doc
-                            currentRoute = AppRoute.EDITOR
+                            routeName = AppRoute.EDITOR.name
                         },
                         onOpenSettings = {
-                            currentRoute = AppRoute.SETTINGS
+                            routeName = AppRoute.SETTINGS.name
                         },
                         onOpenPhotoEditor = {
-                            currentRoute = AppRoute.PHOTO
+                            routeName = AppRoute.PHOTO.name
                         },
-                        onOpenDesignStudio = {
-                            currentRoute = AppRoute.DESIGN
-                        }
+                        onOpenDesign = { id ->
+                            activeDesignId = id
+                            routeName = AppRoute.DESIGN.name
+                        },
+                        designStore = designStore
                     )
                 }
 
@@ -126,11 +137,11 @@ private fun PixelCraftApp(
                             adManager = adManager,
                             isRtl = isRtl,
                             onNavigateBack = {
-                                currentRoute = AppRoute.HOME
+                                routeName = AppRoute.HOME.name
                             }
                         )
                     } else {
-                        currentRoute = AppRoute.HOME
+                        routeName = AppRoute.HOME.name
                     }
                 }
 
@@ -138,18 +149,24 @@ private fun PixelCraftApp(
                     PhotoEditorScreen(
                         isRtl = isRtl,
                         onNavigateBack = {
-                            currentRoute = AppRoute.HOME
+                            routeName = AppRoute.HOME.name
                         }
                     )
                 }
 
                 AppRoute.DESIGN -> {
-                    DesignScreen(
-                        isRtl = isRtl,
-                        onNavigateBack = {
-                            currentRoute = AppRoute.HOME
-                        }
-                    )
+                    if (activeDesignId.isBlank()) {
+                        routeName = AppRoute.HOME.name
+                    } else {
+                        DesignScreen(
+                            projectId = activeDesignId,
+                            store = designStore,
+                            isRtl = isRtl,
+                            onNavigateBack = {
+                                routeName = AppRoute.HOME.name
+                            }
+                        )
+                    }
                 }
 
                 AppRoute.SETTINGS -> {
@@ -159,7 +176,7 @@ private fun PixelCraftApp(
                         adManager = adManager,
                         isRtl = isRtl,
                         onNavigateBack = {
-                            currentRoute = AppRoute.HOME
+                            routeName = AppRoute.HOME.name
                         }
                     )
                 }
