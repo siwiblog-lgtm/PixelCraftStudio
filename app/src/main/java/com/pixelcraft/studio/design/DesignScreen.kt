@@ -57,7 +57,6 @@ import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -583,7 +582,7 @@ private fun BottomPanel(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (viewModel.drawMode) {
-            DrawPanel(viewModel)
+            BrushControls(viewModel)
         } else {
             // Add tools
             Row(
@@ -680,7 +679,8 @@ private fun BottomPanel(
                     value = layer.opacity,
                     onValueChange = { viewModel.setOpacityLive(it) },
                     onValueChangeFinished = { viewModel.finishEdit() },
-                    valueRange = 0f..1f
+                    valueRange = 0f..1f,
+                    modifier = Modifier.padding(horizontal = 20.dp)
                 )
 
                 // Colour (shapes and text only)
@@ -734,102 +734,6 @@ private fun BottomPanel(
 }
 
 @Composable
-private fun DrawPanel(viewModel: DesignViewModel) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        FilterChip(
-            selected = !viewModel.eraser,
-            onClick = { viewModel.setEraser(false) },
-            label = { Text(stringResource(R.string.design_brush)) }
-        )
-        FilterChip(
-            selected = viewModel.eraser,
-            onClick = { viewModel.setEraser(true) },
-            label = { Text(stringResource(R.string.design_eraser)) }
-        )
-        Spacer(modifier = Modifier.weight(1f))
-        Button(onClick = { viewModel.exitDrawMode() }) {
-            Text(stringResource(R.string.done))
-        }
-    }
-
-    ParamSlider(
-        label = stringResource(R.string.font_size),
-        valueText = "${viewModel.brushSize.roundToInt()} px",
-        value = viewModel.brushSize,
-        range = 2f..200f,
-        onChange = { viewModel.setBrushSize(it) }
-    )
-    ParamSlider(
-        label = stringResource(R.string.opacity),
-        valueText = "${(viewModel.brushOpacity * 100).roundToInt()}%",
-        value = viewModel.brushOpacity,
-        range = 0.05f..1f,
-        onChange = { viewModel.setBrushOpacity(it) }
-    )
-    ParamSlider(
-        label = stringResource(R.string.design_softness),
-        valueText = "${(viewModel.brushSoftness * 100).roundToInt()}%",
-        value = viewModel.brushSoftness,
-        range = 0f..1f,
-        onChange = { viewModel.setBrushSoftness(it) }
-    )
-
-    if (!viewModel.eraser) {
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            ColorPalette.forEach { argb ->
-                val selected = viewModel.brushColor == argb
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(Color(argb))
-                        .border(
-                            width = if (selected) 3.dp else 1.dp,
-                            color = if (selected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.outline,
-                            shape = CircleShape
-                        )
-                        .clickable { viewModel.setBrushColor(argb) }
-                )
-            }
-        }
-    }
-
-    Text(
-        text = stringResource(R.string.design_draw_hint),
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-}
-
-@Composable
-private fun ParamSlider(
-    label: String,
-    valueText: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    onChange: (Float) -> Unit
-) {
-    Column {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(label, style = MaterialTheme.typography.bodyMedium)
-            Text(valueText, style = MaterialTheme.typography.bodyMedium)
-        }
-        Slider(value = value, onValueChange = onChange, valueRange = range)
-    }
-}
-
-@Composable
 private fun LayerRow(
     layer: Layer,
     selected: Boolean,
@@ -869,211 +773,4 @@ private fun LayerRow(
         SmallIcon(
             if (layer.visible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
             stringResource(R.string.visibility),
-            onToggleVisible
-        )
-        SmallIcon(
-            if (layer.locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
-            stringResource(R.string.lock),
-            onToggleLock
-        )
-        SmallIcon(Icons.Filled.KeyboardArrowUp, stringResource(R.string.move_up), onForward)
-        SmallIcon(Icons.Filled.KeyboardArrowDown, stringResource(R.string.move_down), onBackward)
-    }
-}
-
-@Composable
-private fun SmallIcon(icon: ImageVector, description: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(36.dp)) {
-        Icon(imageVector = icon, contentDescription = description, modifier = Modifier.size(18.dp))
-    }
-}
-
-@Composable
-private fun ToolButton(icon: ImageVector, label: String, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick) {
-        Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(text = label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-private fun ActionIcon(icon: ImageVector, description: String, onClick: () -> Unit) {
-    IconButton(onClick = onClick) {
-        Icon(imageVector = icon, contentDescription = description)
-    }
-}
-
-@Composable
-private fun TextDialog(
-    title: String,
-    initial: String,
-    onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit
-) {
-    var text by remember { mutableStateOf(initial) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it.take(200) },
-                placeholder = { Text(stringResource(R.string.enter_text)) },
-                modifier = Modifier.fillMaxWidth()
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(text) }) {
-                Text(stringResource(R.string.done))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel))
-            }
-        }
-    )
-}
-
-@Composable
-private fun CanvasSizeDialog(
-    currentWidth: Int,
-    currentHeight: Int,
-    onDismiss: () -> Unit,
-    onApply: (Int, Int) -> Unit
-) {
-    var widthText by remember { mutableStateOf(currentWidth.toString()) }
-    var heightText by remember { mutableStateOf(currentHeight.toString()) }
-
-    val presets = listOf(
-        Triple(R.string.preset_square, 1080, 1080),
-        Triple(R.string.preset_story, 1080, 1920),
-        Triple(R.string.preset_landscape, 1920, 1080),
-        Triple(R.string.design_preset_facebook, 1200, 630),
-        Triple(R.string.design_preset_a4, 2480, 3508)
-    )
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.design_canvas)) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .heightIn(max = 360.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                presets.forEach { (label, width, height) ->
-                    OutlinedButton(
-                        onClick = { onApply(width, height) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = stringResource(label),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
-                Text(
-                    text = stringResource(R.string.preset_custom),
-                    style = MaterialTheme.typography.labelMedium
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = widthText,
-                        onValueChange = { value -> widthText = value.filter { it.isDigit() }.take(4) },
-                        label = { Text(stringResource(R.string.width_px)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = heightText,
-                        onValueChange = { value -> heightText = value.filter { it.isDigit() }.take(4) },
-                        label = { Text(stringResource(R.string.height_px)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val width = widthText.toIntOrNull()
-                    val height = heightText.toIntOrNull()
-                    if (width != null && height != null &&
-                        width in MIN_CUSTOM_SIDE..MAX_CUSTOM_SIDE &&
-                        height in MIN_CUSTOM_SIDE..MAX_CUSTOM_SIDE
-                    ) {
-                        onApply(width, height)
-                    }
-                }
-            ) {
-                Text(stringResource(R.string.design_apply))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel))
-            }
-        }
-    )
-}
-
-@Composable
-private fun ExportDialog(
-    onDismiss: () -> Unit,
-    onConfirm: (ExportFormat, Int) -> Unit
-) {
-    var format by remember { mutableStateOf(ExportFormat.PNG) }
-    var quality by remember { mutableFloatStateOf(95f) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.photo_save_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = stringResource(R.string.export_format),
-                    style = MaterialTheme.typography.labelMedium
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ExportFormat.values().forEach { option ->
-                        FilterChip(
-                            selected = format == option,
-                            onClick = { format = option },
-                            label = { Text(option.name) }
-                        )
-                    }
-                }
-                if (format.supportsQuality) {
-                    Text(
-                        text = "${stringResource(R.string.export_quality)}: ${quality.roundToInt()}%",
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                    Slider(
-                        value = quality,
-                        onValueChange = { quality = it },
-                        valueRange = 50f..100f
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onConfirm(format, quality.roundToInt()) }) {
-                Text(stringResource(R.string.photo_save_button))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel))
-            }
-        }
-    )
-}
+            onToggle
