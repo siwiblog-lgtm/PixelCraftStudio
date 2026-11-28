@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
@@ -49,6 +51,34 @@ class DesignViewModel : ViewModel() {
 
     var projectName by mutableStateOf(defaultName())
         private set
+
+    // ---- Drawing state ----
+
+    var drawMode by mutableStateOf(false)
+        private set
+
+    var brushSize by mutableFloatStateOf(24f)
+        private set
+
+    var brushOpacity by mutableFloatStateOf(1f)
+        private set
+
+    var brushSoftness by mutableFloatStateOf(0.2f)
+        private set
+
+    var brushColor by mutableIntStateOf(0xFF111827.toInt())
+        private set
+
+    var eraser by mutableStateOf(false)
+        private set
+
+    /** The stroke being drawn right now (shown live, not yet in the document). */
+    var liveStroke by mutableStateOf<LiveStroke?>(null)
+        private set
+
+    private val livePoints = ArrayList<Float>()
+    private var liveLayer: Layer? = null
+    private var liveContent: LayerContent.Drawing? = null
 
     /** Decoded bitmaps of image layers, keyed by [LayerContent.Image.sourceId]. */
     val images = HashMap<String, Bitmap>()
@@ -106,6 +136,8 @@ class DesignViewModel : ViewModel() {
 
             images.clear()
             editActive = false
+            drawMode = false
+            cancelStroke()
             if (loaded != null) {
                 editor = DesignEditor(loaded.document)
                 images.putAll(loaded.images)
@@ -234,6 +266,144 @@ class DesignViewModel : ViewModel() {
         }
     }
 
+    // ---- Drawing ----
+
+    /** Starts drawing on the selected drawing layer, or on a new one. */
+    fun enterDrawMode() {
+        val current = editor.selectedLayer
+        val usable = current != null &&
+            current.content is LayerContent.Drawing &&
+            !current.locked &&
+            current.visible
+        if (!usable) {
+            val doc = editor.document
+            editor.addLayer(
+                Layer(
+                    id = newId(),
+                    name = nextName(),
+                    content = LayerContent.Drawing(
+                        baseWidth = min(doc.width, DesignDocument.MAX_DRAWING_SIDE),
+                        baseHeight = min(doc.height, DesignDocument.MAX_DRAWING_SIDE)
+                    ),
+                    transform = LayerTransform(
+                        doc.width / 2f,
+                        doc.height / 2f,
+                        doc.width.toFloat(),
+                        doc.height.toFloat()
+                    )
+                )
+            )
+        }
+        drawMode = true
+        sync()
+    }
+
+    fun exitDrawMode() {
+        cancelStroke()
+        drawMode = false
+    }
+
+    fun setBrushSize(value: Float) {
+        brushSize = value.coerceIn(MIN_BRUSH, MAX_BRUSH)
+    }
+
+    fun setBrushOpacity(value: Float) {
+        brushOpacity = value.coerceIn(0.05f, 1f)
+    }
+
+    fun setBrushSoftness(value: Float) {
+        brushSoftness = value.coerceIn(0f, 1f)
+    }
+
+    fun setBrushColor(argb: Int) {
+        brushColor = argb
+        eraser = false
+    }
+
+    fun setEraser(enabled: Boolean) {
+        eraser = enabled
+    }
+
+    fun beginStroke(docX: Float, docY: Float) {
+        if (!drawMode) return
+        val layer = editor.selectedLayer ?: return
+        val content = layer.content as? LayerContent.Drawing ?: return
+        if (layer.locked || !layer.visible) return
+
+        liveLayer = layer
+        liveContent = content
+        livePoints.clear()
+        appendPoint(layer, content, docX, docY, force = true)
+        publishLiveStroke()
+    }
+
+    fun extendStroke(docX: Float, docY: Float) {
+        val layer = liveLayer ?: return
+        val content = liveContent ?: return
+        if (appendPoint(layer, content, docX, docY, force = false)) {
+            publishLiveStroke()
+        }
+    }
+
+    fun endStroke() {
+        val live = liveStroke
+        liveStroke = null
+        liveLayer = null
+        liveContent = null
+        livePoints.clear()
+        if (live != null && live.stroke.points.size >= 2) {
+            editor.execute(AddStrokeCommand(live.layerId, live.stroke))
+            sync()
+        }
+    }
+
+    /** Throws the stroke away (used when a second finger touches the screen). */
+    fun cancelStroke() {
+        liveStroke = null
+        liveLayer = null
+        liveContent = null
+        livePoints.clear()
+    }
+
+    private fun appendPoint(
+        layer: Layer,
+        content: LayerContent.Drawing,
+        docX: Float,
+        docY: Float,
+        force: Boolean
+    ): Boolean {
+        val local = layer.transform.toLocal(docX, docY)
+        val baseX = local.x * content.baseWidth / layer.transform.width
+        val baseY = local.y * content.baseHeight / layer.transform.height
+
+        if (!force && livePoints.size >= 2) {
+            val dx = baseX - livePoints[livePoints.size - 2]
+            val dy = baseY - livePoints[livePoints.size - 1]
+            if (dx * dx + dy * dy < MIN_POINT_DISTANCE_SQ) return false
+        }
+        livePoints.add(baseX)
+        livePoints.add(baseY)
+        return true
+    }
+
+    private fun publishLiveStroke() {
+        val layer = liveLayer ?: return
+        val content = liveContent ?: return
+        // Brush size is in canvas pixels; strokes are stored in layer pixels.
+        val widthInLayerPixels = brushSize * content.baseWidth / layer.transform.width
+        liveStroke = LiveStroke(
+            layerId = layer.id,
+            stroke = Stroke(
+                points = livePoints.toList(),
+                colorArgb = brushColor,
+                widthPx = widthInLayerPixels,
+                opacity = brushOpacity,
+                softness = brushSoftness,
+                erase = eraser
+            )
+        )
+    }
+
     // ---- Selection ----
 
     fun select(id: String?) {
@@ -356,6 +526,7 @@ class DesignViewModel : ViewModel() {
                 is LayerContent.Shape -> layer.copy(content = content.copy(fillArgb = argb))
                 is LayerContent.Text -> layer.copy(content = content.copy(colorArgb = argb))
                 is LayerContent.Image -> layer
+                is LayerContent.Drawing -> layer
             }
         }
         sync()
@@ -395,10 +566,12 @@ class DesignViewModel : ViewModel() {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val bitmap = Bitmap.createBitmap(doc.width, doc.height, Bitmap.Config.ARGB_8888)
+                    val renderer = DesignRenderer()
                     try {
-                        DesignRenderer().draw(Canvas(bitmap), doc, imageSnapshot, showTransparencyGrid = false)
+                        renderer.draw(Canvas(bitmap), doc, imageSnapshot, showTransparencyGrid = false)
                         PhotoIO.save(resolver, bitmap, format, quality, fileName())
                     } finally {
+                        renderer.release()
                         bitmap.recycle()
                     }
                 }
@@ -417,6 +590,9 @@ class DesignViewModel : ViewModel() {
         const val TEXT_PADDING = 24f
         const val IMAGE_MAX_SIDE = 2048
         const val AUTOSAVE_DELAY_MS = 1500L
+        const val MIN_BRUSH = 2f
+        const val MAX_BRUSH = 200f
+        const val MIN_POINT_DISTANCE_SQ = 2.25f
 
         fun blankDocument() =
             DesignDocument(width = 1080, height = 1080, backgroundArgb = 0xFFFFFFFF.toInt())
