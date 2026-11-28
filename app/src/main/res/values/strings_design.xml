@@ -14,4 +14,9 @@
     <string name="design_apply">Apply</string>
     <string name="design_preset_facebook">Facebook Post (1200×630)</string>
     <string name="design_preset_a4">A4 Print (2480×3508)</string>
+    <string name="design_draw">Draw</string>
+    <string name="design_brush">Brush</string>
+    <string name="design_eraser">Eraser</string>
+    <string name="design_softness">Softness</string>
+    <string name="design_draw_hint">Draw with one finger • Two fingers to zoom and pan</string>
 </resources>
