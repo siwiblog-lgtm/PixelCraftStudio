@@ -8,4 +8,10 @@
     <string name="design_bg_white">أبيض</string>
     <string name="design_bg_black">أسود</string>
     <string name="design_projects_title">مشاريع التصميم</string>
+    <string name="design_layers">الطبقات</string>
+    <string name="design_canvas">مقاس اللوحة</string>
+    <string name="design_rename_layer">إعادة تسمية الطبقة</string>
+    <string name="design_apply">تطبيق</string>
+    <string name="design_preset_facebook">منشور فيسبوك (1200×630)</string>
+    <string name="design_preset_a4">ورقة A4 للطباعة (2480×3508)</string>
 </resources>
