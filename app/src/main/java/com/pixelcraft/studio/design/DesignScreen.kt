@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.Delete
@@ -56,6 +57,7 @@ import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -144,6 +146,27 @@ private class ViewGeometry(val scale: Float, val originX: Float, val originY: Fl
             )
         }
     }
+}
+
+/** New view zoom and pan after a pinch/drag, keeping the point under the fingers fixed. */
+private fun computeViewUpdate(
+    canvasW: Float,
+    canvasH: Float,
+    doc: DesignDocument,
+    geometry: ViewGeometry,
+    viewZoom: Float,
+    centroid: Offset,
+    panChange: Offset,
+    zoomChange: Float
+): Pair<Float, Offset> {
+    val docUnder = geometry.toDoc(centroid)
+    val newZoom = (viewZoom * zoomChange).coerceIn(1f, 8f)
+    val newScale = ViewGeometry.fitScale(canvasW, canvasH, doc.width, doc.height) * newZoom
+    val wantedX = centroid.x + panChange.x - docUnder.x * newScale
+    val wantedY = centroid.y + panChange.y - docUnder.y * newScale
+    val baseX = (canvasW - doc.width * newScale) / 2f
+    val baseY = (canvasH - doc.height * newScale) / 2f
+    return newZoom to Offset(wantedX - baseX, wantedY - baseY)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -266,94 +289,134 @@ fun DesignScreen(
                                 val canvasH = size.height.toFloat()
                                 val doc = viewModel.document
 
-                                // Decide at touch-down what this gesture controls.
-                                val startGeometry = ViewGeometry.compute(
-                                    canvasW, canvasH, doc.width, doc.height, viewZoom, viewPan
-                                )
-                                val docPoint = startGeometry.toDoc(down.position)
-                                val hit = doc.hitTest(docPoint.x, docPoint.y)
-                                if (hit != null && viewModel.selectedId != hit.id) {
-                                    viewModel.select(hit.id)
-                                }
-                                val layerGesture = hit != null && !hit.locked
+                                if (viewModel.drawMode) {
+                                    // One finger draws; two fingers zoom and pan the view.
+                                    val geometry = ViewGeometry.compute(
+                                        canvasW, canvasH, doc.width, doc.height, viewZoom, viewPan
+                                    )
+                                    val first = geometry.toDoc(down.position)
+                                    viewModel.beginStroke(first.x, first.y)
+                                    var multiTouch = false
 
-                                var pastSlop = false
-                                var zoomAcc = 1f
-                                var rotationAcc = 0f
-                                var panAcc = Offset.Zero
-                                val slop = viewConfiguration.touchSlop
-
-                                do {
-                                    val event = awaitPointerEvent()
-                                    val canceled = event.changes.any { it.isConsumed }
-                                    if (!canceled) {
-                                        val zoomChange = event.calculateZoom()
-                                        val rotationChange = event.calculateRotation()
-                                        val panChange = event.calculatePan()
-
-                                        if (!pastSlop) {
-                                            zoomAcc *= zoomChange
-                                            rotationAcc += rotationChange
-                                            panAcc += panChange
-                                            val centroidSize = event.calculateCentroidSize(useCurrent = false)
-                                            val zoomMotion = abs(1f - zoomAcc) * centroidSize
-                                            val rotationMotion =
-                                                abs(rotationAcc * PI.toFloat() * centroidSize / 180f)
-                                            val panMotion = panAcc.getDistance()
-                                            if (zoomMotion > slop || rotationMotion > slop || panMotion > slop) {
-                                                pastSlop = true
+                                    do {
+                                        val event = awaitPointerEvent()
+                                        val pressedCount = event.changes.count { it.pressed }
+                                        if (pressedCount > 1) {
+                                            if (!multiTouch) {
+                                                multiTouch = true
+                                                viewModel.cancelStroke()
                                             }
-                                        }
-
-                                        if (pastSlop) {
-                                            val moved = zoomChange != 1f ||
-                                                rotationChange != 0f ||
-                                                panChange != Offset.Zero
-                                            if (moved) {
-                                                val geometry = ViewGeometry.compute(
-                                                    canvasW, canvasH, doc.width, doc.height, viewZoom, viewPan
-                                                )
-                                                if (layerGesture) {
-                                                    viewModel.transformSelected(
-                                                        panChange.x / geometry.scale,
-                                                        panChange.y / geometry.scale,
-                                                        zoomChange,
-                                                        rotationChange
-                                                    )
-                                                } else {
-                                                    val centroid = event.calculateCentroid(useCurrent = false)
-                                                    val docUnder = geometry.toDoc(centroid)
-                                                    val newZoom = (viewZoom * zoomChange).coerceIn(1f, 8f)
-                                                    val newScale = ViewGeometry.fitScale(
-                                                        canvasW, canvasH, doc.width, doc.height
-                                                    ) * newZoom
-                                                    val wantedX = centroid.x + panChange.x - docUnder.x * newScale
-                                                    val wantedY = centroid.y + panChange.y - docUnder.y * newScale
-                                                    val baseX = (canvasW - doc.width * newScale) / 2f
-                                                    val baseY = (canvasH - doc.height * newScale) / 2f
-                                                    viewZoom = newZoom
-                                                    viewPan = Offset(wantedX - baseX, wantedY - baseY)
-                                                }
-                                            }
+                                            val current = ViewGeometry.compute(
+                                                canvasW, canvasH, doc.width, doc.height, viewZoom, viewPan
+                                            )
+                                            val update = computeViewUpdate(
+                                                canvasW, canvasH, doc, current, viewZoom,
+                                                event.calculateCentroid(useCurrent = false),
+                                                event.calculatePan(),
+                                                event.calculateZoom()
+                                            )
+                                            viewZoom = update.first
+                                            viewPan = update.second
                                             event.changes.forEach {
                                                 if (it.positionChanged()) it.consume()
                                             }
+                                        } else if (!multiTouch) {
+                                            val change = event.changes.first()
+                                            if (change.positionChanged()) {
+                                                val point = geometry.toDoc(change.position)
+                                                viewModel.extendStroke(point.x, point.y)
+                                                change.consume()
+                                            }
                                         }
+                                    } while (event.changes.any { it.pressed })
+
+                                    if (!multiTouch) viewModel.endStroke()
+                                } else {
+                                    // Decide at touch-down what this gesture controls.
+                                    val startGeometry = ViewGeometry.compute(
+                                        canvasW, canvasH, doc.width, doc.height, viewZoom, viewPan
+                                    )
+                                    val docPoint = startGeometry.toDoc(down.position)
+                                    val hit = doc.hitTest(docPoint.x, docPoint.y)
+                                    if (hit != null && viewModel.selectedId != hit.id) {
+                                        viewModel.select(hit.id)
                                     }
-                                } while (!canceled && event.changes.any { it.pressed })
+                                    val layerGesture = hit != null && !hit.locked
 
-                                if (layerGesture) viewModel.finishEdit()
+                                    var pastSlop = false
+                                    var zoomAcc = 1f
+                                    var rotationAcc = 0f
+                                    var panAcc = Offset.Zero
+                                    val slop = viewConfiguration.touchSlop
 
-                                if (!pastSlop) {
-                                    val now = System.currentTimeMillis()
-                                    if (hit == null) {
-                                        viewModel.select(null)
-                                        if (now - lastTapAt < 300L) {
-                                            viewZoom = 1f
-                                            viewPan = Offset.Zero
+                                    do {
+                                        val event = awaitPointerEvent()
+                                        val canceled = event.changes.any { it.isConsumed }
+                                        if (!canceled) {
+                                            val zoomChange = event.calculateZoom()
+                                            val rotationChange = event.calculateRotation()
+                                            val panChange = event.calculatePan()
+
+                                            if (!pastSlop) {
+                                                zoomAcc *= zoomChange
+                                                rotationAcc += rotationChange
+                                                panAcc += panChange
+                                                val centroidSize = event.calculateCentroidSize(useCurrent = false)
+                                                val zoomMotion = abs(1f - zoomAcc) * centroidSize
+                                                val rotationMotion =
+                                                    abs(rotationAcc * PI.toFloat() * centroidSize / 180f)
+                                                val panMotion = panAcc.getDistance()
+                                                if (zoomMotion > slop || rotationMotion > slop || panMotion > slop) {
+                                                    pastSlop = true
+                                                }
+                                            }
+
+                                            if (pastSlop) {
+                                                val moved = zoomChange != 1f ||
+                                                    rotationChange != 0f ||
+                                                    panChange != Offset.Zero
+                                                if (moved) {
+                                                    val geometry = ViewGeometry.compute(
+                                                        canvasW, canvasH, doc.width, doc.height, viewZoom, viewPan
+                                                    )
+                                                    if (layerGesture) {
+                                                        viewModel.transformSelected(
+                                                            panChange.x / geometry.scale,
+                                                            panChange.y / geometry.scale,
+                                                            zoomChange,
+                                                            rotationChange
+                                                        )
+                                                    } else {
+                                                        val update = computeViewUpdate(
+                                                            canvasW, canvasH, doc, geometry, viewZoom,
+                                                            event.calculateCentroid(useCurrent = false),
+                                                            panChange,
+                                                            zoomChange
+                                                        )
+                                                        viewZoom = update.first
+                                                        viewPan = update.second
+                                                    }
+                                                }
+                                                event.changes.forEach {
+                                                    if (it.positionChanged()) it.consume()
+                                                }
+                                            }
                                         }
+                                    } while (!canceled && event.changes.any { it.pressed })
+
+                                    if (layerGesture) viewModel.finishEdit()
+
+                                    if (!pastSlop) {
+                                        val now = System.currentTimeMillis()
+                                        if (hit == null) {
+                                            viewModel.select(null)
+                                            if (now - lastTapAt < 300L) {
+                                                viewZoom = 1f
+                                                viewPan = Offset.Zero
+                                            }
+                                        }
+                                        lastTapAt = now
                                     }
-                                    lastTapAt = now
                                 }
                             }
                         }
@@ -369,11 +432,15 @@ fun DesignScreen(
                         native.translate(geometry.originX, geometry.originY)
                         native.scale(geometry.scale, geometry.scale)
                         native.clipRect(0f, 0f, doc.width.toFloat(), doc.height.toFloat())
-                        renderer.draw(native, doc, viewModel.images, showTransparencyGrid = true)
+                        renderer.draw(
+                            native, doc, viewModel.images,
+                            showTransparencyGrid = true,
+                            live = viewModel.liveStroke
+                        )
                         native.restoreToCount(saved)
 
                         val selected = viewModel.selectedLayer
-                        if (selected != null) {
+                        if (selected != null && !viewModel.drawMode) {
                             val t = selected.transform
                             val overlay = native.save()
                             native.translate(geometry.originX, geometry.originY)
@@ -515,142 +582,250 @@ private fun BottomPanel(
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Add tools
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ToolButton(Icons.Filled.AddPhotoAlternate, stringResource(R.string.tool_add_image), onAddImage)
-            ToolButton(Icons.Filled.TextFields, stringResource(R.string.tool_add_text), onAddText)
-            ToolButton(Icons.Filled.CropSquare, stringResource(R.string.shape_rect)) {
-                viewModel.addShape(ShapeKind.RECTANGLE)
-            }
-            ToolButton(Icons.Filled.RadioButtonUnchecked, stringResource(R.string.shape_circle)) {
-                viewModel.addShape(ShapeKind.ELLIPSE)
-            }
-            ToolButton(Icons.Filled.Remove, stringResource(R.string.shape_line)) {
-                viewModel.addShape(ShapeKind.LINE)
-            }
-            ToolButton(Icons.Filled.Layers, stringResource(R.string.design_layers)) {
-                showLayers = !showLayers
-            }
-            ToolButton(Icons.Filled.AspectRatio, stringResource(R.string.design_canvas), onOpenCanvas)
-        }
-
-        if (showLayers) {
-            val layers = viewModel.document.layers
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                layers.asReversed().forEach { item ->
-                    LayerRow(
-                        layer = item,
-                        selected = item.id == viewModel.selectedId,
-                        onSelect = { viewModel.select(item.id) },
-                        onToggleVisible = { viewModel.toggleVisibleOf(item.id) },
-                        onToggleLock = { viewModel.toggleLockOf(item.id) },
-                        onForward = { viewModel.moveLayer(item.id, 1) },
-                        onBackward = { viewModel.moveLayer(item.id, -1) }
-                    )
-                }
-            }
-        }
-
-        if (layer != null) {
-            // Actions for the selected layer
+        if (viewModel.drawMode) {
+            DrawPanel(viewModel)
+        } else {
+            // Add tools
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                ActionIcon(Icons.Filled.ContentCopy, stringResource(R.string.duplicate)) {
-                    viewModel.duplicateSelected()
+                ToolButton(Icons.Filled.Brush, stringResource(R.string.design_draw)) {
+                    viewModel.enterDrawMode()
                 }
-                ActionIcon(Icons.Filled.KeyboardArrowUp, stringResource(R.string.move_up)) {
-                    viewModel.bringForward()
+                ToolButton(Icons.Filled.AddPhotoAlternate, stringResource(R.string.tool_add_image), onAddImage)
+                ToolButton(Icons.Filled.TextFields, stringResource(R.string.tool_add_text), onAddText)
+                ToolButton(Icons.Filled.CropSquare, stringResource(R.string.shape_rect)) {
+                    viewModel.addShape(ShapeKind.RECTANGLE)
                 }
-                ActionIcon(Icons.Filled.KeyboardArrowDown, stringResource(R.string.move_down)) {
-                    viewModel.sendBackward()
+                ToolButton(Icons.Filled.RadioButtonUnchecked, stringResource(R.string.shape_circle)) {
+                    viewModel.addShape(ShapeKind.ELLIPSE)
                 }
-                ActionIcon(
-                    if (layer.locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                    stringResource(R.string.lock)
-                ) { viewModel.toggleLock() }
-                ActionIcon(
-                    if (layer.visible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
-                    stringResource(R.string.visibility)
-                ) { viewModel.toggleVisible() }
-                ActionIcon(
-                    Icons.Filled.DriveFileRenameOutline,
-                    stringResource(R.string.design_rename_layer),
-                    onRenameLayer
-                )
-                if (layer.content is LayerContent.Text) {
-                    ActionIcon(Icons.Filled.Edit, stringResource(R.string.design_edit_text), onEditText)
+                ToolButton(Icons.Filled.Remove, stringResource(R.string.shape_line)) {
+                    viewModel.addShape(ShapeKind.LINE)
                 }
-                ActionIcon(Icons.Filled.Delete, stringResource(R.string.delete)) {
-                    viewModel.deleteSelected()
+                ToolButton(Icons.Filled.Layers, stringResource(R.string.design_layers)) {
+                    showLayers = !showLayers
                 }
+                ToolButton(Icons.Filled.AspectRatio, stringResource(R.string.design_canvas), onOpenCanvas)
             }
 
-            // Opacity
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(stringResource(R.string.opacity), style = MaterialTheme.typography.bodyMedium)
-                Text("${(layer.opacity * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
-            }
-            Slider(
-                value = layer.opacity,
-                onValueChange = { viewModel.setOpacityLive(it) },
-                onValueChangeFinished = { viewModel.finishEdit() },
-                valueRange = 0f..1f
-            )
-
-            // Colour
-            if (layer.content !is LayerContent.Image) {
-                Text(stringResource(R.string.fill_color), style = MaterialTheme.typography.labelMedium)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ColorPalette.forEach { argb ->
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(Color(argb))
-                                .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                                .clickable { viewModel.setColor(argb) }
+            if (showLayers) {
+                val layers = viewModel.document.layers
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    layers.asReversed().forEach { item ->
+                        LayerRow(
+                            layer = item,
+                            selected = item.id == viewModel.selectedId,
+                            onSelect = { viewModel.select(item.id) },
+                            onToggleVisible = { viewModel.toggleVisibleOf(item.id) },
+                            onToggleLock = { viewModel.toggleLockOf(item.id) },
+                            onForward = { viewModel.moveLayer(item.id, 1) },
+                            onBackward = { viewModel.moveLayer(item.id, -1) }
                         )
                     }
                 }
             }
-        } else {
-            // Canvas background
-            Text(stringResource(R.string.canvas_bg), style = MaterialTheme.typography.labelMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = background == 0,
-                    onClick = { viewModel.setBackground(0) },
-                    label = { Text(stringResource(R.string.transparent)) }
+
+            if (layer != null) {
+                // Actions for the selected layer
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    if (layer.content is LayerContent.Drawing) {
+                        ActionIcon(Icons.Filled.Brush, stringResource(R.string.design_draw)) {
+                            viewModel.enterDrawMode()
+                        }
+                    }
+                    ActionIcon(Icons.Filled.ContentCopy, stringResource(R.string.duplicate)) {
+                        viewModel.duplicateSelected()
+                    }
+                    ActionIcon(Icons.Filled.KeyboardArrowUp, stringResource(R.string.move_up)) {
+                        viewModel.bringForward()
+                    }
+                    ActionIcon(Icons.Filled.KeyboardArrowDown, stringResource(R.string.move_down)) {
+                        viewModel.sendBackward()
+                    }
+                    ActionIcon(
+                        if (layer.locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
+                        stringResource(R.string.lock)
+                    ) { viewModel.toggleLock() }
+                    ActionIcon(
+                        if (layer.visible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+                        stringResource(R.string.visibility)
+                    ) { viewModel.toggleVisible() }
+                    ActionIcon(
+                        Icons.Filled.DriveFileRenameOutline,
+                        stringResource(R.string.design_rename_layer),
+                        onRenameLayer
+                    )
+                    if (layer.content is LayerContent.Text) {
+                        ActionIcon(Icons.Filled.Edit, stringResource(R.string.design_edit_text), onEditText)
+                    }
+                    ActionIcon(Icons.Filled.Delete, stringResource(R.string.delete)) {
+                        viewModel.deleteSelected()
+                    }
+                }
+
+                // Opacity
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(stringResource(R.string.opacity), style = MaterialTheme.typography.bodyMedium)
+                    Text("${(layer.opacity * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+                }
+                Slider(
+                    value = layer.opacity,
+                    onValueChange = { viewModel.setOpacityLive(it) },
+                    onValueChangeFinished = { viewModel.finishEdit() },
+                    valueRange = 0f..1f
                 )
-                FilterChip(
-                    selected = background == 0xFFFFFFFF.toInt(),
-                    onClick = { viewModel.setBackground(0xFFFFFFFF.toInt()) },
-                    label = { Text(stringResource(R.string.design_bg_white)) }
-                )
-                FilterChip(
-                    selected = background == 0xFF000000.toInt(),
-                    onClick = { viewModel.setBackground(0xFF000000.toInt()) },
-                    label = { Text(stringResource(R.string.design_bg_black)) }
+
+                // Colour (shapes and text only)
+                if (layer.content is LayerContent.Shape || layer.content is LayerContent.Text) {
+                    Text(stringResource(R.string.fill_color), style = MaterialTheme.typography.labelMedium)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ColorPalette.forEach { argb ->
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(argb))
+                                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                                    .clickable { viewModel.setColor(argb) }
+                            )
+                        }
+                    }
+                }
+            } else {
+                // Canvas background
+                Text(stringResource(R.string.canvas_bg), style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = background == 0,
+                        onClick = { viewModel.setBackground(0) },
+                        label = { Text(stringResource(R.string.transparent)) }
+                    )
+                    FilterChip(
+                        selected = background == 0xFFFFFFFF.toInt(),
+                        onClick = { viewModel.setBackground(0xFFFFFFFF.toInt()) },
+                        label = { Text(stringResource(R.string.design_bg_white)) }
+                    )
+                    FilterChip(
+                        selected = background == 0xFF000000.toInt(),
+                        onClick = { viewModel.setBackground(0xFF000000.toInt()) },
+                        label = { Text(stringResource(R.string.design_bg_black)) }
+                    )
+                }
+            }
+
+            Text(
+                text = stringResource(R.string.design_hint),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun DrawPanel(viewModel: DesignViewModel) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        FilterChip(
+            selected = !viewModel.eraser,
+            onClick = { viewModel.setEraser(false) },
+            label = { Text(stringResource(R.string.design_brush)) }
+        )
+        FilterChip(
+            selected = viewModel.eraser,
+            onClick = { viewModel.setEraser(true) },
+            label = { Text(stringResource(R.string.design_eraser)) }
+        )
+        Spacer(modifier = Modifier.weight(1f))
+        Button(onClick = { viewModel.exitDrawMode() }) {
+            Text(stringResource(R.string.done))
+        }
+    }
+
+    ParamSlider(
+        label = stringResource(R.string.font_size),
+        valueText = "${viewModel.brushSize.roundToInt()} px",
+        value = viewModel.brushSize,
+        range = 2f..200f,
+        onChange = { viewModel.setBrushSize(it) }
+    )
+    ParamSlider(
+        label = stringResource(R.string.opacity),
+        valueText = "${(viewModel.brushOpacity * 100).roundToInt()}%",
+        value = viewModel.brushOpacity,
+        range = 0.05f..1f,
+        onChange = { viewModel.setBrushOpacity(it) }
+    )
+    ParamSlider(
+        label = stringResource(R.string.design_softness),
+        valueText = "${(viewModel.brushSoftness * 100).roundToInt()}%",
+        value = viewModel.brushSoftness,
+        range = 0f..1f,
+        onChange = { viewModel.setBrushSoftness(it) }
+    )
+
+    if (!viewModel.eraser) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ColorPalette.forEach { argb ->
+                val selected = viewModel.brushColor == argb
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(Color(argb))
+                        .border(
+                            width = if (selected) 3.dp else 1.dp,
+                            color = if (selected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.outline,
+                            shape = CircleShape
+                        )
+                        .clickable { viewModel.setBrushColor(argb) }
                 )
             }
         }
+    }
 
-        Text(
-            text = stringResource(R.string.design_hint),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+    Text(
+        text = stringResource(R.string.design_draw_hint),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
+private fun ParamSlider(
+    label: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    onChange: (Float) -> Unit
+) {
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            Text(valueText, style = MaterialTheme.typography.bodyMedium)
+        }
+        Slider(value = value, onValueChange = onChange, valueRange = range)
     }
 }
 
@@ -668,6 +843,7 @@ private fun LayerRow(
         is LayerContent.Image -> Icons.Filled.Image
         is LayerContent.Text -> Icons.Filled.TextFields
         is LayerContent.Shape -> Icons.Filled.CropSquare
+        is LayerContent.Drawing -> Icons.Filled.Brush
     }
 
     Row(
