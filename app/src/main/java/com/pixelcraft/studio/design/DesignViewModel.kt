@@ -311,8 +311,42 @@ class DesignViewModel : ViewModel() {
 
     fun toggleVisible() {
         val layer = editor.selectedLayer ?: return
+        toggleVisibleOf(layer.id)
+    }
+
+    // ---- Layers panel: actions on any layer, not only the selected one ----
+
+    fun toggleVisibleOf(id: String) {
+        val layer = editor.document.layerById(id) ?: return
         // Visibility is allowed even when the layer is locked.
         editor.execute(UpdateLayerCommand(layer.copy(visible = !layer.visible)))
+        sync()
+    }
+
+    fun toggleLockOf(id: String) {
+        val layer = editor.document.layerById(id) ?: return
+        editor.execute(UpdateLayerCommand(layer.copy(locked = !layer.locked)))
+        sync()
+    }
+
+    /** [delta] +1 moves the layer one step towards the top, -1 towards the bottom. */
+    fun moveLayer(id: String, delta: Int) {
+        val index = editor.document.indexOf(id)
+        if (index < 0) return
+        editor.execute(ReorderLayerCommand(id, index + delta))
+        sync()
+    }
+
+    fun renameLayer(id: String, newName: String) {
+        val clean = newName.trim().take(40)
+        if (clean.isEmpty()) return
+        val layer = editor.document.layerById(id) ?: return
+        editor.execute(UpdateLayerCommand(layer.copy(name = clean)))
+        sync()
+    }
+
+    fun resizeCanvas(width: Int, height: Int) {
+        editor.execute(ResizeCanvasCommand(width, height))
         sync()
     }
 
