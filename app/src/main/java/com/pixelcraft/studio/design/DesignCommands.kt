@@ -113,6 +113,39 @@ class ReplaceDocumentCommand(private val target: DesignDocument) : DesignCommand
     }
 }
 
+/** Appends one brush stroke to a drawing layer. Undo removes exactly that stroke. */
+class AddStrokeCommand(
+    private val layerId: String,
+    private val stroke: Stroke
+) : DesignCommand {
+    override fun execute(document: DesignDocument): CommandResult {
+        val position = document.indexOf(layerId)
+        if (position < 0) return CommandResult(document, null)
+        val layer = document.layers[position]
+        val content = layer.content as? LayerContent.Drawing ?: return CommandResult(document, null)
+
+        val updatedLayer = layer.copy(content = content.copy(strokes = content.strokes + stroke))
+        val updated = document.layers.toMutableList().apply { set(position, updatedLayer) }
+        return CommandResult(document.copy(layers = updated), RemoveLastStrokeCommand(layerId))
+    }
+}
+
+/** Removes the most recent stroke of a drawing layer (the inverse of adding one). */
+class RemoveLastStrokeCommand(private val layerId: String) : DesignCommand {
+    override fun execute(document: DesignDocument): CommandResult {
+        val position = document.indexOf(layerId)
+        if (position < 0) return CommandResult(document, null)
+        val layer = document.layers[position]
+        val content = layer.content as? LayerContent.Drawing ?: return CommandResult(document, null)
+        if (content.strokes.isEmpty()) return CommandResult(document, null)
+
+        val removed = content.strokes.last()
+        val updatedLayer = layer.copy(content = content.copy(strokes = content.strokes.dropLast(1)))
+        val updated = document.layers.toMutableList().apply { set(position, updatedLayer) }
+        return CommandResult(document.copy(layers = updated), AddStrokeCommand(layerId, removed))
+    }
+}
+
 /** Runs several commands as one undo step (used later for merge layers). */
 class CompositeCommand(private val commands: List<DesignCommand>) : DesignCommand {
     override fun execute(document: DesignDocument): CommandResult {
