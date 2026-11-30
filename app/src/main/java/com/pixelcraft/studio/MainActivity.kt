@@ -1,5 +1,6 @@
 package com.pixelcraft.studio
 
+import android.app.Activity
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Bundle
@@ -8,6 +9,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,6 +78,7 @@ private fun PixelCraftApp(
     adManager: AdManager
 ) {
     val baseContext = LocalContext.current
+    val activity = baseContext as? Activity
     val settings by settingsDataStore.settingsFlow.collectAsState(initial = AppSettings())
 
     // The route is saved, so rotating the phone keeps you on the same screen.
@@ -85,6 +88,22 @@ private fun PixelCraftApp(
     var activeDocument by remember { mutableStateOf<PixelCanvasDocument?>(null) }
     var activeDesignId by rememberSaveable { mutableStateOf("") }
     var crashReport by rememberSaveable { mutableStateOf(CrashReporter.readAndClear(baseContext)) }
+
+    // A full-screen ad may appear only when the user returns home from an
+    // editor (a natural transition), never while editing, saving or exporting.
+    var previousRouteName by remember { mutableStateOf(AppRoute.HOME.name) }
+    LaunchedEffect(routeName) {
+        val previous = previousRouteName
+        previousRouteName = routeName
+        val leftEditor = routeName == AppRoute.HOME.name && (
+            previous == AppRoute.EDITOR.name ||
+                previous == AppRoute.PHOTO.name ||
+                previous == AppRoute.DESIGN.name
+            )
+        if (leftEditor && activity != null) {
+            adManager.showInterstitialAtTransition(activity)
+        }
+    }
 
     val localizedContext = remember(baseContext, settings.languageCode) {
         createLocalizedContext(baseContext, settings.languageCode)
