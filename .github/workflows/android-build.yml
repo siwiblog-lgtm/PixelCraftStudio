@@ -19,8 +19,12 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      # Gradle version is pinned so builds are repeatable
+      # (our gradlew script runs the gradle found on PATH).
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.9.2"
 
       - name: Configure Android SDK path
         run: |
@@ -42,3 +46,9 @@ jobs:
 
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest --stacktrace
+
+      # Release readiness check (minify + ProGuard rules). If only this step is
+      # red, the debug APK above is still fine.
+      - name: Check release build
+        if: ${{ !cancelled() }}
+        run: ./gradlew assembleRelease --stacktrace
