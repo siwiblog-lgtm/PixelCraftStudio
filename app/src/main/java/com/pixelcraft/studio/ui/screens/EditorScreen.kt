@@ -296,7 +296,7 @@ fun EditorScreen(
                 upscaleFactor = 16
             ).onSuccess { fileName ->
                 snackbarHostState.showSnackbar(context.getString(R.string.exported_to_gallery, fileName))
-                triggerInterstitialIfThresholdReached {}
+                
             }.onFailure { err ->
                 snackbarHostState.showSnackbar(err.localizedMessage ?: context.getString(R.string.error_generic))
             }
