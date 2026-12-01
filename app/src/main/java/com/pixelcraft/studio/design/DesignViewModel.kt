@@ -66,7 +66,7 @@ class DesignViewModel : ViewModel() {
     var brushSoftness by mutableFloatStateOf(0.2f)
         private set
 
-    var brushColor by mutableIntStateOf(0xFF111827.toInt())
+        var brushColor by mutableIntStateOf(ColorSwatches.defaultBrush)
         private set
 
     var eraser by mutableStateOf(false)
@@ -200,7 +200,7 @@ class DesignViewModel : ViewModel() {
             Layer(
                 id = newId(),
                 name = nextName(),
-                content = LayerContent.Shape(kind, fillArgb = 0xFF6366F1.toInt()),
+                                content = LayerContent.Shape(kind, fillArgb = ColorSwatches.defaultShapeFill),
                 transform = LayerTransform(doc.width / 2f, doc.height / 2f, width, height)
             )
         )
@@ -212,7 +212,7 @@ class DesignViewModel : ViewModel() {
         val content = LayerContent.Text(
             text = text,
             sizePx = doc.width * 0.08f,
-            colorArgb = 0xFF111827.toInt(),
+                        colorArgb = ColorSwatches.defaultText,
             bold = true
         )
         val width = doc.width * 0.7f
