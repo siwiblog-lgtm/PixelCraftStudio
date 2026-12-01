@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="color_picker_title">منتقي الألوان</string>
+    <string name="color_hex">HEX</string>
+    <string name="color_rgb">RGB</string>
+    <string name="color_hsl">HSL</string>
+    <string name="color_hsv">HSV</string>
+    <string name="color_cmyk">CMYK</string>
+    <string name="color_advanced">متقدم</string>
+    <string name="color_cmyk_note">CMYK تقريبي: ألوان الطباعة الحقيقية تعتمد على ملف ICC والطابعة.</string>
+    <string name="color_copy">نسخ</string>
+    <string name="color_paste">لصق</string>
+    <string name="color_copied">تم نسخ اللون</string>
+    <string name="color_invalid">قيمة لون غير صالحة</string>
+    <string name="color_more">ألوان أخرى</string>
+</resources>
