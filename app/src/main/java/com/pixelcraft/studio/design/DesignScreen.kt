@@ -89,6 +89,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pixelcraft.studio.R
 import com.pixelcraft.studio.core.theme.StudioCanvasBackdrop
+import com.pixelcraft.studio.core.color.ColorSwatchRow
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.min
@@ -670,19 +671,14 @@ private fun BottomPanel(
                 // Colour (shapes and text only)
                 if (layer.content is LayerContent.Shape || layer.content is LayerContent.Text) {
                     Text(stringResource(R.string.fill_color), style = MaterialTheme.typography.labelMedium)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        ColorPalette.forEach { argb ->
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(argb))
-                                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                                    .clickable { viewModel.setColor(argb) }
-                            )
+                                        ColorSwatchRow(
+                        selected = when (val content = layer.content) {
+                            is LayerContent.Shape -> content.fillArgb
+                            is LayerContent.Text -> content.colorArgb
+                            else -> null
+                        },
+                        onPick = { viewModel.setColor(it) }
+                    )
                         }
                     }
                 }
