@@ -4,21 +4,15 @@ import android.graphics.BlurMaskFilter
 import android.graphics.Paint
 import android.graphics.Path
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -38,18 +32,13 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.pixelcraft.studio.R
+import com.pixelcraft.studio.core.color.ColorSwatchRow
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
-
-private val BrushColors = listOf(
-    0xFFFFFFFF.toInt(), 0xFF111827.toInt(), 0xFFEF4444.toInt(), 0xFFF97316.toInt(),
-    0xFFFACC15.toInt(), 0xFF22C55E.toInt(), 0xFF06B6D4.toInt(), 0xFF6366F1.toInt(),
-    0xFFEC4899.toInt()
-)
 
 private val OpacityPresets = listOf(0.25f, 0.5f, 0.75f, 1f)
 
@@ -123,27 +112,10 @@ fun BrushControls(viewModel: DesignViewModel) {
     )
 
     if (!viewModel.eraser) {
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            BrushColors.forEach { argb ->
-                val selected = viewModel.brushColor == argb
-                Box(
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(Color(argb))
-                        .border(
-                            width = if (selected) 3.dp else 1.dp,
-                            color = if (selected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.outline,
-                            shape = CircleShape
-                        )
-                        .clickable { viewModel.setBrushColor(argb) }
-                )
-            }
-        }
+        ColorSwatchRow(
+            selected = viewModel.brushColor,
+            onPick = { viewModel.setBrushColor(it) }
+        )
     }
 
     Text(
