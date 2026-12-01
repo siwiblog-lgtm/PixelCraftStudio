@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="color_picker_title">Color picker</string>
+    <string name="color_hex">HEX</string>
+    <string name="color_rgb">RGB</string>
+    <string name="color_hsl">HSL</string>
+    <string name="color_hsv">HSV</string>
+    <string name="color_cmyk">CMYK</string>
+    <string name="color_advanced">Advanced</string>
+    <string name="color_cmyk_note">CMYK is approximate: real print colours depend on the ICC profile and the printer.</string>
+    <string name="color_copy">Copy</string>
+    <string name="color_paste">Paste</string>
+    <string name="color_copied">Color copied</string>
+    <string name="color_invalid">Not a valid color</string>
+    <string name="color_more">More colors</string>
+</resources>
