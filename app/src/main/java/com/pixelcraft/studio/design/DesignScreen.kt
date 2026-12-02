@@ -89,19 +89,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pixelcraft.studio.R
 import com.pixelcraft.studio.core.theme.StudioCanvasBackdrop
-import com.pixelcraft.studio.core.color.ColorSwatchRow
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
 
 private enum class TextDialogMode { NONE, ADD, EDIT }
-
-private val ColorPalette = listOf(
-    0xFFFFFFFF.toInt(), 0xFF111827.toInt(), 0xFFEF4444.toInt(), 0xFFF97316.toInt(),
-    0xFFFACC15.toInt(), 0xFF22C55E.toInt(), 0xFF06B6D4.toInt(), 0xFF6366F1.toInt(),
-    0xFFEC4899.toInt()
-)
 
 /** Maps between document pixels and screen pixels for the current view. */
 private class ViewGeometry(val scale: Float, val originX: Float, val originY: Float) {
@@ -540,174 +533,6 @@ fun DesignScreen(
                         Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                     }
                 }
-            )
-        }
-    }
-}
-
-@Composable
-private fun BottomPanel(
-    viewModel: DesignViewModel,
-    onAddImage: () -> Unit,
-    onAddText: () -> Unit,
-    onEditText: () -> Unit,
-    onRenameLayer: () -> Unit,
-    onOpenCanvas: () -> Unit
-) {
-    val layer = viewModel.selectedLayer
-    val background = viewModel.document.backgroundArgb
-    var showLayers by remember { mutableStateOf(false) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = 300.dp)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        if (viewModel.drawMode) {
-            BrushControls(viewModel)
-        } else {
-            // Add tools
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ToolButton(Icons.Filled.Brush, stringResource(R.string.design_draw)) {
-                    viewModel.enterDrawMode()
-                }
-                ToolButton(Icons.Filled.AddPhotoAlternate, stringResource(R.string.tool_add_image), onAddImage)
-                ToolButton(Icons.Filled.TextFields, stringResource(R.string.tool_add_text), onAddText)
-                ToolButton(Icons.Filled.CropSquare, stringResource(R.string.shape_rect)) {
-                    viewModel.addShape(ShapeKind.RECTANGLE)
-                }
-                ToolButton(Icons.Filled.RadioButtonUnchecked, stringResource(R.string.shape_circle)) {
-                    viewModel.addShape(ShapeKind.ELLIPSE)
-                }
-                ToolButton(Icons.Filled.Remove, stringResource(R.string.shape_line)) {
-                    viewModel.addShape(ShapeKind.LINE)
-                }
-                ToolButton(Icons.Filled.Layers, stringResource(R.string.design_layers)) {
-                    showLayers = !showLayers
-                }
-                ToolButton(Icons.Filled.AspectRatio, stringResource(R.string.design_canvas), onOpenCanvas)
-            }
-
-            if (showLayers) {
-                val layers = viewModel.document.layers
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    layers.asReversed().forEach { item ->
-                        LayerRow(
-                            layer = item,
-                            selected = item.id == viewModel.selectedId,
-                            onSelect = { viewModel.select(item.id) },
-                            onToggleVisible = { viewModel.toggleVisibleOf(item.id) },
-                            onToggleLock = { viewModel.toggleLockOf(item.id) },
-                            onForward = { viewModel.moveLayer(item.id, 1) },
-                            onBackward = { viewModel.moveLayer(item.id, -1) }
-                        )
-                    }
-                }
-            }
-
-            if (layer != null) {
-                // Actions for the selected layer
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    if (layer.content is LayerContent.Drawing) {
-                        ActionIcon(Icons.Filled.Brush, stringResource(R.string.design_draw)) {
-                            viewModel.enterDrawMode()
-                        }
-                    }
-                    ActionIcon(Icons.Filled.ContentCopy, stringResource(R.string.duplicate)) {
-                        viewModel.duplicateSelected()
-                    }
-                    ActionIcon(Icons.Filled.KeyboardArrowUp, stringResource(R.string.move_up)) {
-                        viewModel.bringForward()
-                    }
-                    ActionIcon(Icons.Filled.KeyboardArrowDown, stringResource(R.string.move_down)) {
-                        viewModel.sendBackward()
-                    }
-                    ActionIcon(
-                        if (layer.locked) Icons.Filled.Lock else Icons.Filled.LockOpen,
-                        stringResource(R.string.lock)
-                    ) { viewModel.toggleLock() }
-                    ActionIcon(
-                        if (layer.visible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
-                        stringResource(R.string.visibility)
-                    ) { viewModel.toggleVisible() }
-                    ActionIcon(
-                        Icons.Filled.DriveFileRenameOutline,
-                        stringResource(R.string.design_rename_layer),
-                        onRenameLayer
-                    )
-                    if (layer.content is LayerContent.Text) {
-                        ActionIcon(Icons.Filled.Edit, stringResource(R.string.design_edit_text), onEditText)
-                    }
-                    ActionIcon(Icons.Filled.Delete, stringResource(R.string.delete)) {
-                        viewModel.deleteSelected()
-                    }
-                }
-
-                // Opacity
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(stringResource(R.string.opacity), style = MaterialTheme.typography.bodyMedium)
-                    Text("${(layer.opacity * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
-                }
-                Slider(
-                    value = layer.opacity,
-                    onValueChange = { viewModel.setOpacityLive(it) },
-                    onValueChangeFinished = { viewModel.finishEdit() },
-                    valueRange = 0f..1f,
-                    modifier = Modifier.padding(horizontal = 20.dp)
-                )
-
-                // Colour (shapes and text only)
-                if (layer.content is LayerContent.Shape || layer.content is LayerContent.Text) {
-                    Text(stringResource(R.string.fill_color), style = MaterialTheme.typography.labelMedium)
-                                        ColorSwatchRow(
-                        selected = when (val content = layer.content) {
-                            is LayerContent.Shape -> content.fillArgb
-                            is LayerContent.Text -> content.colorArgb
-                            else -> null
-                        },
-                        onPick = { viewModel.setColor(it) }
-                    )
-                        }
-                    }
-                }
-            } else {
-                // Canvas background
-                Text(stringResource(R.string.canvas_bg), style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = background == 0,
-                        onClick = { viewModel.setBackground(0) },
-                        label = { Text(stringResource(R.string.transparent)) }
-                    )
-                    FilterChip(
-                        selected = background == 0xFFFFFFFF.toInt(),
-                        onClick = { viewModel.setBackground(0xFFFFFFFF.toInt()) },
-                        label = { Text(stringResource(R.string.design_bg_white)) }
-                    )
-                    FilterChip(
-                        selected = background == 0xFF000000.toInt(),
-                        onClick = { viewModel.setBackground(0xFF000000.toInt()) },
-                        label = { Text(stringResource(R.string.design_bg_black)) }
-                    )
-                }
-            }
-
-            Text(
-                text = stringResource(R.string.design_hint),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
