@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.pixelcraft.studio.core.color.ColorSwatches
 import com.pixelcraft.studio.photo.ExportFormat
 import com.pixelcraft.studio.photo.PhotoIO
 import kotlinx.coroutines.Dispatchers
