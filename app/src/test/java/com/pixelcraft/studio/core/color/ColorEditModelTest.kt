@@ -62,7 +62,9 @@ class ColorEditModelTest {
 
     @Test
     fun hueWrapsWhenGivenAnAngleOutsideTheCircle() {
-        assertEquals(10f, ColorEditModel.of(red).withHsv(370f, 1f, 1f).hsv.h, 0.01f)
-        assertEquals(350f, ColorEditModel.of(red).withHsv(-10f, 1f, 1f).hsv.h, 0.01f)
+        // The colour is stored as 8-bit channels, so the hue read back from it
+        // can differ from the requested angle by a fraction of a degree.
+        assertEquals(10f, ColorEditModel.of(red).withHsv(370f, 1f, 1f).hsv.h, 0.5f)
+        assertEquals(350f, ColorEditModel.of(red).withHsv(-10f, 1f, 1f).hsv.h, 0.5f)
     }
 }
