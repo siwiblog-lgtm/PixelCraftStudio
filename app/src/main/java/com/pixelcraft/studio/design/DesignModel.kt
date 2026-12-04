@@ -131,7 +131,8 @@ data class DesignDocument(
     val width: Int,
     val height: Int,
     val backgroundArgb: Int = 0,
-    val layers: List<Layer> = emptyList()
+        val layers: List<Layer> = emptyList(),
+    val palette: List<Int> = emptyList()
 ) {
     init {
         require(width in 1..MAX_SIDE && height in 1..MAX_SIDE) {
