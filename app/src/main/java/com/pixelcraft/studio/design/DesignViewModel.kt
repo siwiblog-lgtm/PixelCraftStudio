@@ -553,8 +553,20 @@ class DesignViewModel : ViewModel() {
         sync()
     }
 
-    fun setBackground(argb: Int) {
-        editor.execute(SetBackgroundCommand(argb))
+        // ---- Project colour palette (saved with the project) ----
+
+    fun addToProjectPalette(argb: Int) {
+        val current = editor.document.palette
+        val limit = com.pixelcraft.studio.core.color.ColorLibrary.MAX_PROJECT_COLORS
+        if (argb in current || current.size >= limit) return
+        editor.execute(SetPaletteCommand(current + argb))
+        sync()
+    }
+
+    fun removeFromProjectPalette(argb: Int) {
+        val current = editor.document.palette
+        if (argb !in current) return
+        editor.execute(SetPaletteCommand(current.filter { it != argb }))
         sync()
     }
 
